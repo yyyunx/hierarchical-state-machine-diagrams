@@ -22,6 +22,18 @@ try {
   const item = (name) => page.getByRole('menuitem', { name, exact: true });
   const legend = page.getByRole('list', { name: 'Modification Mode' });
   const openMenu = (id) => region(id).locator('text').click({ button: 'right' });
+  const activeOutline = page.locator('.region-outline-active');
+  const assertActive = async (id) => {
+    await region(id).locator('.region-outline-active').waitFor();
+    assert.equal(await activeOutline.count(), 1);
+  };
+  const boundaryGeometry = (id) => region(id).locator('.region-outline, .region-hit')
+    .evaluateAll((shapes) => shapes.map((shape) =>
+      ['x', 'y', 'width', 'height', 'rx'].map((attribute) => Number(shape.getAttribute(attribute))),
+    ));
+  const stroke = (id) => region(id).locator('.region-outline')
+    .evaluate((outline) => getComputedStyle(outline).stroke);
+  const fill = (id) => node(id).locator('rect').evaluate((rect) => getComputedStyle(rect).fill);
   const state = (id, value) => page
     .locator(`[data-node-id="${id}"][data-eligibility="${value}"]`)
     .waitFor();
@@ -29,19 +41,38 @@ try {
     .setInputFiles({ name: 'demo.json', mimeType: 'application/json', buffer });
 
   await load(demo);
+  await region('linear').waitFor();
+  const originalGeometry = await boundaryGeometry('linear');
+  const originalStroke = await stroke('linear');
+  const branchStroke = await stroke('branch');
+  const unavailableFill = await fill('X');
   await region('linear').locator('.region-hit').click({ button: 'right', position: { x: 0, y: 50 } });
   await item('Modify Submachine').click();
   await legend.waitFor();
+  await assertActive('linear');
+  assert.notEqual(await stroke('linear'), originalStroke);
+  assert.equal(await stroke('branch'), branchStroke);
+  assert.deepEqual(await boundaryGeometry('linear'), originalGeometry);
   await state('S5', 'removable');
   await state('S3', 'fixed');
   await state('X', 'unavailable');
-  const originalWidth = await region('linear').locator('.region-outline').getAttribute('width');
+  const removableFill = await fill('S5');
+  const fixedFill = await fill('S3');
+  assert.equal(await fill('X'), unavailableFill);
   assert.equal(await page.getByRole('button', { name: 'Auto Layout / Reset Layout' }).isDisabled(), true);
 
   await node('S5').locator('rect').click();
   await state('S5', 'addable');
   await state('S4', 'removable');
-  assert.equal(await region('linear').locator('.region-outline').getAttribute('width'), originalWidth);
+  assert.equal(new Set([removableFill, fixedFill, unavailableFill, await fill('S5')]).size, 4);
+  assert.deepEqual(await boundaryGeometry('linear'), originalGeometry);
+  const [manualDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save JSON', exact: true }).click(),
+  ]);
+  const manualSave = JSON.parse(await readFile(await manualDownload.path()));
+  assert.equal(manualSave.nodes.find(({ id }) => id === 'S5').regionId, 'linear');
+  await state('S5', 'addable');
   await node('S5').locator('rect').click();
   await state('S5', 'removable');
   await node('S1').locator('rect').click();
@@ -55,7 +86,8 @@ try {
   await item('Accept Update').click();
   await page.getByRole('status').filter({ hasText: 'Demo export failure' }).waitFor();
   await state('S1', 'addable');
-  assert.equal(await region('linear').locator('.region-outline').getAttribute('width'), originalWidth);
+  await assertActive('linear');
+  assert.deepEqual(await boundaryGeometry('linear'), originalGeometry);
 
   await page.evaluate(() => {
     URL.createObjectURL = window.o3OriginalCreateObjectURL;
@@ -68,11 +100,16 @@ try {
   assert.equal(saved.metadata.task2Hierarchy.entryByRegionId.linear, 'S2');
   assert.equal(saved.nodes.find(({ id }) => id === 'S1').regionId, null);
   await legend.waitFor({ state: 'hidden' });
-  const newWidth = await region('linear').locator('.region-outline').getAttribute('width');
-  assert.notEqual(newWidth, originalWidth);
+  const acceptedGeometry = await boundaryGeometry('linear');
+  assert.notDeepEqual(acceptedGeometry, originalGeometry);
+  assert.deepEqual(acceptedGeometry[0], acceptedGeometry[1]);
+  assert.equal(await stroke('linear'), originalStroke);
   assert.equal(await page.locator('[data-eligibility]').count(), 0);
   await load(exported);
+  await page.getByRole('status').filter({ hasText: '載入儲存檔完成。' }).waitFor();
+  assert.deepEqual(await boundaryGeometry('linear'), acceptedGeometry);
 
+  const branchGeometry = await boundaryGeometry('branch');
   await openMenu('branch');
   await item('Modify Submachine').click();
   await node('R').locator('rect').click();
@@ -85,7 +122,9 @@ try {
   await openMenu('branch');
   await item('Reject Update').click();
   await legend.waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('[data-eligibility], .modification-target').count(), 0);
+  assert.equal(await page.locator('[data-eligibility], .region-outline-active').count(), 0);
+  assert.deepEqual(await boundaryGeometry('branch'), branchGeometry);
+  assert.equal(await stroke('branch'), branchStroke);
 
   await openMenu('linear');
   await item('Modify Submachine').click();
@@ -107,7 +146,7 @@ try {
 
   await openMenu('linear');
   await item('Modify Submachine').click();
-  assert.equal(await page.locator('.modification-target').getAttribute('data-region-id'), 'linear');
+  await assertActive('linear');
   await state('S5', 'fixed');
   await openMenu('linear');
   await item('Reject Update').click();
@@ -115,7 +154,7 @@ try {
 
   await openMenu(innerId);
   await item('Modify Submachine').click();
-  assert.equal(await page.locator('.modification-target').getAttribute('data-region-id'), innerId);
+  await assertActive(innerId);
   await state('S5', 'removable');
   await node('S5').locator('rect').click();
   await state('S5', 'addable');
@@ -134,7 +173,29 @@ try {
   await page.getByRole('status').filter({ hasText: '載入儲存檔完成。' }).waitFor();
   await region('linear').waitFor();
   await region(innerId).waitFor();
-  console.log('O3 browser demo passed: eligibility, export failure/retry, Accept, Reject, reopening, and nested regions.');
+
+  const hit = region('linear').locator('.region-hit');
+  const fullSize = await hit.boundingBox();
+  assert.ok(fullSize);
+  await page.mouse.move(fullSize.x, fullSize.y + fullSize.height / 2);
+  await page.mouse.wheel(0, 1400);
+  const scaledBoundary = page.locator('svg.diagram-canvas > g[transform*="scale(0.2)"]');
+  await scaledBoundary.waitFor();
+  const zoomed = await hit.evaluate((shape) => {
+    const box = shape.getBBox();
+    const point = new DOMPoint(box.x, box.y + box.height / 2).matrixTransform(shape.getScreenCTM());
+    const target = document.elementFromPoint(point.x, point.y);
+    return { x: point.x, y: point.y, isBoundary: target === shape, target: target?.outerHTML.slice(0, 160) };
+  });
+  assert.ok(zoomed.isBoundary, JSON.stringify(zoomed));
+  await page.mouse.click(zoomed.x, zoomed.y, { button: 'right' });
+  await item('Modify Submachine').click();
+  await assertActive('linear');
+  await page.mouse.click(zoomed.x, zoomed.y, { button: 'right' });
+  await item('Reject Update').click();
+  await legend.waitFor({ state: 'hidden' });
+
+  console.log('O1/O3 browser demo passed: boundary hit and highlighting, eligibility, geometry, Accept/Reject, save/reopen, nested regions, and a low-zoom hit.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
