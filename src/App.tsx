@@ -21,6 +21,8 @@ export function App() {
   const [comparison, setComparison] = useState<LayoutComparison | null>(null);
   const [status, setStatus] = useState({ text: '載入範例或匯入 JSON 開始。', isError: false });
   const notify = useCallback((text: string) => setStatus({ text, isError: false }), []);
+  // F2 is not merged into main yet. O2 never invents a validation result.
+  // Integration owner: inject createHierarchyModel(realF2ValidationApi) here once F2 lands.
   const editor = useDiagramInteraction(doc, setDoc, notify);
   const lastMetrics = useRef<LayoutMetrics | null>(null);
   // Defer O(E^2) metric recomputation while actively dragging so large graphs stay responsive.
@@ -91,7 +93,7 @@ export function App() {
         ? editor.pendingSource
           ? '再點目標節點；點同一個節點會建立自環（Esc 取消）'
           : '先點來源節點（Esc 取消）'
-        : '拖曳節點或空白處、滾輪縮放；點連線後可拖轉折點，雙擊新增，右鍵或 Delete 刪除；區域按右鍵收合';
+        : '拖曳節點或空白處、滾輪縮放；點連線後可拖轉折點，雙擊新增，右鍵或 Delete 刪除；右鍵點擊 State 或區域可建立階層；區域也可收合';
 
   return (
     <div className="app-shell">
@@ -123,10 +125,30 @@ export function App() {
           />
           {!doc && <p className="canvas-hint">載入範例或匯入外部 JSON 開始</p>}
           {editor.menu && (
-            <div className="context-menu" role="menu" style={{ left: editor.menu.x, top: editor.menu.y }}>
-              <button type="button" role="menuitem" onClick={editor.runMenuAction}>
-                {editor.menu.collapse ? 'Collapse Region' : 'Expand Region'}
-              </button>
+            <div className="context-menu" role="menu" style={{ left: editor.menu.x, top: editor.menu.y }}
+              onContextMenu={(event) => event.preventDefault()}>
+              {editor.menu.target === 'state' ? (
+                <button type="button" role="menuitem" onClick={() => editor.runMenuAction('rooted')}>
+                  Create Submachine Rooted Here
+                </button>
+              ) : (
+                <>
+                  <button type="button" role="menuitem" onClick={() => editor.runMenuAction('enclosing')}>
+                    Create Enclosing Submachine
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => editor.runMenuAction('nested')}>
+                    Create Nested Submachine
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => editor.runMenuAction('modify')}>
+                    Modify Submachine
+                  </button>
+                  <div className="context-menu-divider" role="separator" />
+                  <button type="button" role="menuitem"
+                    onClick={() => editor.runMenuAction(editor.menu?.target === 'region' && editor.menu.collapse ? 'collapse' : 'expand')}>
+                    {editor.menu.collapse ? 'Collapse Region' : 'Expand Region'}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </section>

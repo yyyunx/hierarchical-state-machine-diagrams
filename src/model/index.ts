@@ -20,3 +20,4 @@ export {
   loadSavedDocument,
 } from './serialization';
 export { createHierarchyModel } from './hierarchy';
+export { regionValidation } from './regionValidation';

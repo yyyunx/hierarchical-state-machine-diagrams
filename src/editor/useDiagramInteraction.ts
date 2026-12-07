@@ -4,6 +4,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Point, StateMachineDocument, VisibleGraph } from '../types/graph';
+import type { HierarchyModelApi, CreateHierarchyRequest } from '../types/hierarchy';
+import { createHierarchyFromMenu } from './hierarchyCreation';
 import { backend } from './backend';
 import type { CanvasHandlers } from './DiagramCanvas';
 import { createState, createTransition, dragNode, insertAt, removeAt, replaceAt } from './editorActions';
@@ -21,12 +23,15 @@ export type Mode = 'select' | 'add-state' | 'add-transition';
 
 export type Selection = { type: 'node'; id: string } | { type: 'edge'; id: string; waypoint: number | null };
 
-export interface ContextMenu {
-  /** Canvas-relative screen position. */
-  x: number;
-  y: number;
-  regionId: string;
-  collapse: boolean;
+export type ContextMenu =
+  | { x: number; y: number; target: 'state'; stateId: string }
+  | { x: number; y: number; target: 'region'; regionId: string; collapse: boolean };
+
+export type MenuAction = 'rooted' | 'enclosing' | 'nested' | 'modify' | 'collapse' | 'expand';
+
+export interface HierarchyModificationMenu {
+  activeRegionId: string | null;
+  begin(regionId: string): void;
 }
 
 // `start` is in client coordinates. Edits are applied to the document captured
@@ -45,6 +50,8 @@ export function useDiagramInteraction(
   doc: StateMachineDocument | null,
   setDoc: (doc: StateMachineDocument) => void,
   notify: (message: string) => void,
+  hierarchyModel: Pick<HierarchyModelApi, 'create'> | null = null,
+  modification?: HierarchyModificationMenu,
 ) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -212,7 +219,7 @@ export function useDiagramInteraction(
     onRegionContextMenu(event, regionId) {
       event.preventDefault();
       event.stopPropagation();
-      setMenu({ ...canvasPoint(event), regionId, collapse: true });
+      setMenu({ ...canvasPoint(event), target: 'region', regionId, collapse: true });
     },
 
     onNodePointerDown(event, node) {
@@ -251,8 +258,8 @@ export function useDiagramInteraction(
       event.stopPropagation();
       setMenu(
         node.kind === 'collapsed-region'
-          ? { ...canvasPoint(event), regionId: node.sourceRegionId ?? node.id, collapse: false }
-          : null,
+          ? { ...canvasPoint(event), target: 'region', regionId: node.sourceRegionId ?? node.id, collapse: false }
+          : { ...canvasPoint(event), target: 'state', stateId: node.id },
       );
     },
 
@@ -291,11 +298,50 @@ export function useDiagramInteraction(
     },
   };
 
-  const runMenuAction = () => {
+  const runMenuAction = (action: MenuAction) => {
     if (!doc || !menu) return;
-    setDoc(backend.toggleRegionCollapse(doc, menu.regionId, menu.collapse));
+    const current = menu;
+    setMenu(null);
+    const editing = modification?.activeRegionId !== null && modification?.activeRegionId !== undefined;
+    if (editing) {
+      if (action === 'modify' && current.target === 'region') {
+        notify('This submachine is already in modification mode.');
+      } else {
+        notify('Finish the current modification before changing the graph.');
+      }
+      return;
+    }
+    if (action === 'modify' && current.target === 'region') {
+      if (!modification) {
+        notify('Modify Submachine will be connected by O3.');
+        return;
+      }
+      modification.begin(current.regionId);
+      return;
+    }
+    if ((action === 'collapse' || action === 'expand') && current.target === 'region') {
+      setDoc(backend.toggleRegionCollapse(doc, current.regionId, action === 'collapse'));
+      setSelection(null);
+      return;
+    }
+    let request: CreateHierarchyRequest;
+    if (action === 'rooted' && current.target === 'state') {
+      request = { kind: 'rooted', stateId: current.stateId };
+    } else if ((action === 'enclosing' || action === 'nested') && current.target === 'region') {
+      request = { kind: action, regionId: current.regionId };
+    } else {
+      return;
+    }
+    const result = createHierarchyFromMenu(doc, request, hierarchyModel);
+    if (!result.ok) {
+      notify(`Cannot create submachine [${result.error.code}]: ${result.error.message}`);
+      return;
+    }
+    setDoc(result.value.doc);
     setSelection(null);
-    setMode('select');
+    notify(`Created submachine ${result.value.regionId}.${result.diagnostics?.length
+      ? ` ${result.diagnostics.map(item => item.message).join('; ')}`
+      : ''}`);
   };
 
   return {
