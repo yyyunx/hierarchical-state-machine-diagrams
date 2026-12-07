@@ -1,7 +1,7 @@
 /** SVG rendering of a VisibleGraph. Stateless: all behaviour comes in through `handlers`. */
 import type { MouseEvent, PointerEvent, Ref } from 'react';
 import type { Point, VisibleEdge, VisibleGraph, VisibleNode, VisibleRegion } from '../types/graph';
-import type { RegionId } from '../types/hierarchy';
+import type { RegionId, StateEligibility, StateId } from '../types/hierarchy';
 import { boxCenter, drawEdges, polylinePath, type Viewport } from './geometry';
 import type { Mode, Selection } from './useDiagramInteraction';
 
@@ -10,6 +10,7 @@ export interface CanvasHandlers {
   onBackgroundContextMenu(event: MouseEvent): void;
   onRegionContextMenu(event: MouseEvent, regionId: string): void;
   onNodePointerDown(event: PointerEvent, node: VisibleNode): void;
+  onStateClick?(event: MouseEvent, stateId: StateId): void;
   onNodeContextMenu(event: MouseEvent, node: VisibleNode): void;
   onEdgePointerDown(event: PointerEvent, edge: VisibleEdge): void;
   onEdgeDoubleClick(event: MouseEvent, edge: VisibleEdge): void;
@@ -27,6 +28,7 @@ export interface DiagramCanvasProps {
   activeRegionId?: RegionId | null;
   handlers: CanvasHandlers;
   svgRef?: Ref<SVGSVGElement>;
+  eligibility?: ReadonlyMap<StateId, StateEligibility> | null;
 }
 
 const classes = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ');
@@ -68,6 +70,7 @@ export function DiagramCanvas({
   activeRegionId,
   handlers,
   svgRef,
+  eligibility,
 }: DiagramCanvasProps) {
   const edges = drawEdges(graph);
   const selectedEdge = selection?.type === 'edge' ? edges.find((item) => item.edge.id === selection.id) : undefined;
@@ -140,6 +143,7 @@ export function DiagramCanvas({
         {graph.nodes.map((node) => {
           const center = boxCenter(node);
           const label = node.label ?? node.id;
+          const stateEligibility = node.kind === 'state' ? eligibility?.get(node.id) : undefined;
           return (
             <g
               key={node.id}
@@ -149,9 +153,14 @@ export function DiagramCanvas({
                 node.isUserCreated && 'user-created',
                 selection?.type === 'node' && selection.id === node.id && 'selected',
                 pendingSource === node.id && 'pending',
+                stateEligibility && `eligibility-${stateEligibility}`,
               )}
               data-node-id={node.id}
+              data-eligibility={stateEligibility}
               onPointerDown={(event) => handlers.onNodePointerDown(event, node)}
+              onClick={node.kind === 'state' && handlers.onStateClick
+                ? (event) => handlers.onStateClick?.(event, node.id)
+                : undefined}
               onContextMenu={(event) => handlers.onNodeContextMenu(event, node)}
             >
               <title>{`${label} (${Math.round(node.x)}, ${Math.round(node.y)})`}</title>

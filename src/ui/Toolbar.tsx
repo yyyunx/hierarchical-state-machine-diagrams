@@ -4,6 +4,7 @@ import type { Mode } from '../editor/useDiagramInteraction';
 export interface ToolbarProps {
   presetNames: string[];
   hasDocument: boolean;
+  isModifying?: boolean;
   mode: Mode;
   onLoadPreset: (index: number) => void;
   onImportExternal: (file: File) => void;
@@ -63,7 +64,7 @@ export function Toolbar(props: ToolbarProps) {
         <FileButton label="Load Saved JSON" onFile={props.onLoadSaved} />
       </div>
       <div className="toolbar-group">
-        <button type="button" onClick={props.onAutoLayout} disabled={!props.hasDocument}>
+        <button type="button" onClick={props.onAutoLayout} disabled={!props.hasDocument || props.isModifying}>
           Auto Layout / Reset Layout
         </button>
       </div>
@@ -72,7 +73,7 @@ export function Toolbar(props: ToolbarProps) {
           type="button"
           aria-pressed={props.mode === 'add-state'}
           onClick={() => toggle('add-state')}
-          disabled={!props.hasDocument}
+          disabled={!props.hasDocument || props.isModifying}
         >
           新增狀態節點
         </button>
@@ -80,7 +81,7 @@ export function Toolbar(props: ToolbarProps) {
           type="button"
           aria-pressed={props.mode === 'add-transition'}
           onClick={() => toggle('add-transition')}
-          disabled={!props.hasDocument}
+          disabled={!props.hasDocument || props.isModifying}
         >
           建立 Transition
         </button>

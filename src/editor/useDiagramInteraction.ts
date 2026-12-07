@@ -27,11 +27,14 @@ export type ContextMenu =
   | { x: number; y: number; target: 'state'; stateId: string }
   | { x: number; y: number; target: 'region'; regionId: string; collapse: boolean };
 
-export type MenuAction = 'rooted' | 'enclosing' | 'nested' | 'modify' | 'collapse' | 'expand';
+export type MenuAction = 'rooted' | 'enclosing' | 'nested' | 'modify' | 'accept' | 'reject' | 'collapse' | 'expand';
 
 export interface HierarchyModificationMenu {
   activeRegionId: string | null;
   begin(regionId: string): void;
+  toggle(stateId: string): void;
+  accept(): void;
+  reject(): void;
 }
 
 // `start` is in client coordinates. Edits are applied to the document captured
@@ -63,6 +66,8 @@ export function useDiagramInteraction(
   const [selection, setSelection] = useState<Selection | null>(null);
   const [menu, setMenu] = useState<ContextMenu | null>(null);
   const graph = useMemo(() => (doc ? backend.projectVisibleGraph(doc) : EMPTY_GRAPH), [doc]);
+  const activeRegionId = modification?.activeRegionId ?? null;
+  const isModifying = activeRegionId !== null;
 
   const setMode = useCallback((next: Mode) => {
     setModeState(next);
@@ -87,11 +92,11 @@ export function useDiagramInteraction(
   const deleteWaypoint = useCallback(
     (edgeId: string, index: number) => {
       const drawn = drawEdges(graph).find((item) => item.edge.id === edgeId);
-      if (!doc || !drawn || drawn.edge.isRedirected) return;
+      if (isModifying || !doc || !drawn || drawn.edge.isRedirected) return;
       setDoc(backend.updateEdgeWaypoints(doc, edgeId, removeAt(drawn.waypoints, index)));
       setSelection({ type: 'edge', id: edgeId, waypoint: null });
     },
-    [doc, graph, setDoc],
+    [doc, graph, isModifying, setDoc],
   );
 
   // Drags are tracked on window so they continue outside the canvas. (Pointer
@@ -200,7 +205,7 @@ export function useDiagramInteraction(
     onBackgroundPointerDown(event) {
       if (event.button !== 0) return;
       setMenu(null);
-      if (mode === 'add-state' && doc) {
+      if (!isModifying && mode === 'add-state' && doc) {
         const created = createState(doc, screenToWorld(viewport, canvasPoint(event)));
         setDoc(created.doc);
         setSelection({ type: 'node', id: created.id });
@@ -219,13 +224,16 @@ export function useDiagramInteraction(
     onRegionContextMenu(event, regionId) {
       event.preventDefault();
       event.stopPropagation();
-      setMenu({ ...canvasPoint(event), target: 'region', regionId, collapse: true });
+      setMenu(isModifying && regionId !== activeRegionId
+        ? null
+        : { ...canvasPoint(event), target: 'region', regionId, collapse: true });
     },
 
     onNodePointerDown(event, node) {
       if (event.button !== 0 || !doc) return;
       event.stopPropagation();
       setMenu(null);
+      if (isModifying) return;
       if (mode === 'add-state') return;
       if (mode === 'add-transition') {
         if (node.kind === 'collapsed-region') {
@@ -253,9 +261,19 @@ export function useDiagramInteraction(
             };
     },
 
+    onStateClick(event, stateId) {
+      if (!isModifying) return;
+      event.stopPropagation();
+      modification?.toggle(stateId);
+    },
+
     onNodeContextMenu(event, node) {
       event.preventDefault();
       event.stopPropagation();
+      if (isModifying) {
+        setMenu(null);
+        return;
+      }
       setMenu(
         node.kind === 'collapsed-region'
           ? { ...canvasPoint(event), target: 'region', regionId: node.sourceRegionId ?? node.id, collapse: false }
@@ -265,7 +283,7 @@ export function useDiagramInteraction(
 
     onEdgePointerDown(event, edge) {
       // In the "add" modes the click falls through to the canvas.
-      if (event.button !== 0 || mode !== 'select') return;
+      if (isModifying || event.button !== 0 || mode !== 'select') return;
       event.stopPropagation();
       setMenu(null);
       setSelection({ type: 'edge', id: edge.id, waypoint: null });
@@ -276,7 +294,7 @@ export function useDiagramInteraction(
       event.stopPropagation();
       const drawn = drawEdges(graph).find((item) => item.edge.id === edge.id);
       // Editing a redirected edge would overwrite the path Expand has to restore.
-      if (!doc || !drawn || mode !== 'select' || edge.isRedirected) return;
+      if (isModifying || !doc || !drawn || mode !== 'select' || edge.isRedirected) return;
       const point = screenToWorld(viewport, canvasPoint(event));
       const index = nearestSegmentIndex(drawn.points, point);
       setDoc(backend.updateEdgeWaypoints(doc, edge.id, insertAt(drawn.waypoints, index, point)));
@@ -284,7 +302,7 @@ export function useDiagramInteraction(
     },
 
     onWaypointPointerDown(event, edge, waypoints, index) {
-      if (event.button !== 0 || !doc) return;
+      if (isModifying || event.button !== 0 || !doc) return;
       event.stopPropagation();
       setMenu(null);
       setSelection({ type: 'edge', id: edge.id, waypoint: index });
@@ -302,20 +320,19 @@ export function useDiagramInteraction(
     if (!doc || !menu) return;
     const current = menu;
     setMenu(null);
-    const editing = modification?.activeRegionId !== null && modification?.activeRegionId !== undefined;
-    if (editing) {
-      if (action === 'modify' && current.target === 'region') {
-        notify('This submachine is already in modification mode.');
-      } else {
-        notify('Finish the current modification before changing the graph.');
-      }
+    if (isModifying) {
+      if (current.target !== 'region' || current.regionId !== activeRegionId) return;
+      if (action === 'accept') modification?.accept();
+      if (action === 'reject') modification?.reject();
       return;
     }
     if (action === 'modify' && current.target === 'region') {
+      if (!current.collapse) return;
       if (!modification) {
         notify('Modify Submachine will be connected by O3.');
         return;
       }
+      reset();
       modification.begin(current.regionId);
       return;
     }

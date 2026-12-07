@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "layoutApplied": true,
+  "nodes": [
+    { "id": "S1", "x": 60, "y": 60, "width": 72, "height": 40, "regionId": "linear" },
+    { "id": "S2", "x": 200, "y": 60, "width": 72, "height": 40, "regionId": "linear" },
+    { "id": "S3", "x": 340, "y": 60, "width": 72, "height": 40, "regionId": "linear" },
+    { "id": "S4", "x": 480, "y": 60, "width": 72, "height": 40, "regionId": "linear" },
+    { "id": "S5", "x": 620, "y": 60, "width": 72, "height": 40, "regionId": "linear" },
+    { "id": "R", "x": 60, "y": 260, "width": 72, "height": 40, "regionId": "branch" },
+    { "id": "A", "x": 200, "y": 190, "width": 72, "height": 40, "regionId": "branch" },
+    { "id": "B", "x": 200, "y": 330, "width": 72, "height": 40, "regionId": "branch" },
+    { "id": "X", "x": 340, "y": 190, "width": 72, "height": 40, "regionId": null },
+    { "id": "Y", "x": 340, "y": 330, "width": 72, "height": 40, "regionId": null }
+  ],
+  "edges": [
+    { "id": "S1-S2", "source": "S1", "target": "S2", "waypoints": [] },
+    { "id": "S2-S3", "source": "S2", "target": "S3", "waypoints": [] },
+    { "id": "S3-S4", "source": "S3", "target": "S4", "waypoints": [] },
+    { "id": "S4-S5", "source": "S4", "target": "S5", "waypoints": [] },
+    { "id": "R-A", "source": "R", "target": "A", "waypoints": [] },
+    { "id": "R-B", "source": "R", "target": "B", "waypoints": [] },
+    { "id": "A-X", "source": "A", "target": "X", "waypoints": [] },
+    { "id": "B-Y", "source": "B", "target": "Y", "waypoints": [] }
+  ],
+  "regions": [
+    { "id": "linear", "label": "Linear", "parentId": null, "x": 35, "y": 25, "width": 680, "height": 100, "collapsed": false },
+    { "id": "branch", "label": "Branch", "parentId": null, "x": 35, "y": 155, "width": 265, "height": 240, "collapsed": false }
+  ],
+  "metadata": {
+    "task2Hierarchy": { "entryByRegionId": { "linear": "S1", "branch": "R" }, "paStatus": "pending" }
+  }
+}

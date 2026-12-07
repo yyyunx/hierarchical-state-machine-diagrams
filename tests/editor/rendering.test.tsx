@@ -26,6 +26,7 @@ const draw = (
   doc: StateMachineDocument,
   selection: Selection | null = null,
   activeRegionId?: DiagramCanvasProps['activeRegionId'],
+  eligibility?: DiagramCanvasProps['eligibility'],
 ) =>
   renderToStaticMarkup(
     <DiagramCanvas
@@ -35,13 +36,35 @@ const draw = (
       mode="select"
       pendingSource={null}
       handlers={handlers}
-      {...(activeRegionId === undefined ? {} : { activeRegionId })}
+      activeRegionId={activeRegionId}
+      eligibility={eligibility}
     />,
   );
 
 const collapsedDoc = () => backend.toggleRegionCollapse(sampleDoc(), 'work', true);
 
 describe('DiagramCanvas', () => {
+  it('marks eligibility on state nodes and highlights only the active boundary', () => {
+    const doc = nested(true);
+    const html = draw(doc, null, 'outer', new Map([
+      ['S1', 'removable'],
+      ['S2', 'fixed'],
+      ['S3', 'addable'],
+      ['S4', 'unavailable'],
+    ]));
+    expect(html).toContain('class="region-outline region-outline-active"');
+    expect(html).toContain('data-node-id="S1" data-eligibility="removable"');
+    expect(html).toContain('data-node-id="S2" data-eligibility="fixed"');
+    expect(html).toContain('data-node-id="S3" data-eligibility="addable"');
+    expect(html).toContain('data-node-id="S4" data-eligibility="unavailable"');
+    expect(draw(doc)).not.toMatch(/data-eligibility|region-outline-active/);
+    const collapsed = draw(backend.toggleRegionCollapse(doc, 'inner', true), null, 'outer',
+      new Map([['inner', 'removable']]),
+    );
+    expect(collapsed).toContain('class="node collapsed" data-node-id="inner"');
+    expect(collapsed).not.toContain('data-eligibility');
+  });
+
   it('draws expanded regions with rounded dotted outlines, states as rectangles and edges with arrows', () => {
     const html = draw(sampleDoc());
     expect(html).toMatch(/<rect\b[^>]*\brx="10"[^>]*\bstroke-dasharray="0 5"[^>]*\bstroke-linecap="round"/);
