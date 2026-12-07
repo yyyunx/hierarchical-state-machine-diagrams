@@ -98,7 +98,43 @@ try {
   assert.equal(await item('Modify Submachine').isDisabled(), true);
   await item('Expand Region').click();
   await region('linear').waitFor();
-  console.log('O3 browser demo passed: eligibility, export failure/retry, Accept, Reject, and reopening.');
+
+  await openMenu('linear');
+  await item('Create Nested Submachine').click();
+  const innerRegion = page.locator('[data-region-id]:not([data-region-id="linear"]):not([data-region-id="branch"])');
+  const innerId = await innerRegion.getAttribute('data-region-id');
+  assert.ok(innerId);
+
+  await openMenu('linear');
+  await item('Modify Submachine').click();
+  assert.equal(await page.locator('.modification-target').getAttribute('data-region-id'), 'linear');
+  await state('S5', 'fixed');
+  await openMenu('linear');
+  await item('Reject Update').click();
+  await legend.waitFor({ state: 'hidden' });
+
+  await openMenu(innerId);
+  await item('Modify Submachine').click();
+  assert.equal(await page.locator('.modification-target').getAttribute('data-region-id'), innerId);
+  await state('S5', 'removable');
+  await node('S5').locator('rect').click();
+  await state('S5', 'addable');
+  await openMenu(innerId);
+  const [nestedDownload] = await Promise.all([page.waitForEvent('download'), item('Accept Update').click()]);
+  const nestedExport = await readFile(await nestedDownload.path());
+  const nestedSaved = JSON.parse(nestedExport);
+  assert.equal(nestedSaved.regions.find(({ id }) => id === innerId).parentId, 'linear');
+  assert.equal(nestedSaved.metadata.task2Hierarchy.entryByRegionId[innerId], 'S1');
+  assert.equal(nestedSaved.metadata.task2Hierarchy.entryByRegionId.linear, 'S1');
+  assert.equal(nestedSaved.nodes.find(({ id }) => id === 'S5').regionId, 'linear');
+  assert.equal(nestedSaved.nodes.find(({ id }) => id === 'S4').regionId, innerId);
+  await legend.waitFor({ state: 'hidden' });
+
+  await load(nestedExport);
+  await page.getByRole('status').filter({ hasText: '載入儲存檔完成。' }).waitFor();
+  await region('linear').waitFor();
+  await region(innerId).waitFor();
+  console.log('O3 browser demo passed: eligibility, export failure/retry, Accept, Reject, reopening, and nested regions.');
 } finally {
   await browser?.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
