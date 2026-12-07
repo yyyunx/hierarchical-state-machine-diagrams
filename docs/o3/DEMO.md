@@ -1,0 +1,19 @@
+# O3 修改模式 Demo
+
+在整合版執行 `npm ci` 和 `npm run dev`。用工具列的 **Load Saved JSON** 開啟同目錄的 [modification-demo.json](modification-demo.json)。
+
+1. 右鍵點 **Linear** 標籤或虛線框，選 **Modify Submachine**。邊界高亮。S5 是 Removable，S3 是 Included but fixed，X 是 Unavailable。
+2. 點 S5。它應從 Removable 改為 Addable，S4 應改為 Removable，框的位置與大小維持原樣。再點 S5 加回，然後點 S1，提案入口移至 S2。
+3. 再右鍵點 Linear。**Modify Submachine** 應停用。選 **Accept Update**，應下載 `state-machine-layout.json`、恢復正常顏色並更新 Linear 的框。重新載入下載檔，確認 S1 在框外，相關入口已更新至 S2。
+4. 右鍵點 **Branch** 並進入修改模式，再點入口 R。提案應顯示成員不連通的診斷。選 **Accept Update** 後，診斷、框高亮與提案應保留。選 **Reject Update** 後，顏色恢復，Branch 的正式成員仍為 R、A、B。
+5. 修改任一區域期間確認新增節點、建立連線及自動排版按鈕停用，畫布仍可縮放和平移。載入另一份有效文件時，修改模式應結束。
+
+## 自動瀏覽器驗收
+
+安裝本機 Microsoft Edge，並執行下列命令。測試會自行啟動暫時的本機預覽伺服器，使用同一份 Demo JSON 驗證右鍵選單、節點標記、Accept 驗證失敗、匯出失敗後重試、下載內容、Reject 與重新開檔。
+
+```sh
+npm run build
+npm install --no-save --package-lock=false playwright-core
+node tests/browser/o3-modification.mjs
+```

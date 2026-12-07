@@ -7,6 +7,8 @@ import type { Selection } from '../../src/editor/useDiagramInteraction';
 import type { LayoutComparison, LayoutMetrics, StateMachineDocument } from '../../src/types/graph';
 import { MetricsPanel } from '../../src/ui/MetricsPanel';
 import { sampleDoc } from './sampleDoc';
+import { nested } from '../fixtures/hierarchy';
+import type { StateEligibility } from '../../src/types/hierarchy';
 
 const noop = () => {};
 const handlers: CanvasHandlers = {
@@ -21,7 +23,11 @@ const handlers: CanvasHandlers = {
   onWaypointContextMenu: noop,
 };
 
-const draw = (doc: StateMachineDocument, selection: Selection | null = null) =>
+const draw = (
+  doc: StateMachineDocument,
+  selection: Selection | null = null,
+  modification?: { activeRegionId: string; eligibility: ReadonlyMap<string, StateEligibility> },
+) =>
   renderToStaticMarkup(
     <DiagramCanvas
       graph={backend.projectVisibleGraph(doc)}
@@ -30,12 +36,41 @@ const draw = (doc: StateMachineDocument, selection: Selection | null = null) =>
       mode="select"
       pendingSource={null}
       handlers={handlers}
+      {...modification}
     />,
   );
 
 const collapsedDoc = () => backend.toggleRegionCollapse(sampleDoc(), 'work', true);
 
 describe('DiagramCanvas', () => {
+  it('marks eligibility on state nodes and highlights only the active boundary', () => {
+    const doc = nested(true);
+    const html = draw(doc, null, {
+      activeRegionId: 'outer',
+      eligibility: new Map([
+        ['S1', 'removable'],
+        ['S2', 'fixed'],
+        ['S3', 'addable'],
+        ['S4', 'unavailable'],
+        ['inner', 'removable'],
+      ]),
+    });
+    expect(html).toContain('class="region modification-target" data-region-id="outer"');
+    expect(html).toContain('class="region" data-region-id="inner"');
+    expect(html).toContain('class="region-hit"');
+    expect(html).toContain('data-node-id="S1" data-eligibility="removable"');
+    expect(html).toContain('data-node-id="S2" data-eligibility="fixed"');
+    expect(html).toContain('data-node-id="S3" data-eligibility="addable"');
+    expect(html).toContain('data-node-id="S4" data-eligibility="unavailable"');
+    expect(draw(doc)).not.toMatch(/data-eligibility|modification-target/);
+    const collapsed = draw(backend.toggleRegionCollapse(doc, 'inner', true), null, {
+      activeRegionId: 'outer',
+      eligibility: new Map([['inner', 'removable']]),
+    });
+    expect(collapsed).toContain('class="node collapsed" data-node-id="inner"');
+    expect(collapsed).not.toContain('data-eligibility');
+  });
+
   it('draws expanded regions dashed, states as rectangles and edges with arrows', () => {
     const html = draw(sampleDoc());
     expect(html).toContain('stroke-dasharray="6 4"');
